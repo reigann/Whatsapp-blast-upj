@@ -1,0 +1,10 @@
+{
+  "watch": ["src", "prisma"],
+  "ext": "js,json",
+  "ignore": [
+    "logs/*",
+    "uploads/*",
+    "node_modules/*",
+    "*.log"
+  ]
+}

@@ -1,0 +1,189 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  password  String   // hashed with bcrypt
+  email     String   @unique
+  fullName  String?
+  role      String   @default("admin") // admin, operator
+  isActive  Boolean  @default(true)
+  
+  campaigns   Campaign[]
+  templates   Template[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Campaign {
+  id            String           @id @default(cuid())
+  name          String
+  description   String?
+  templateId    String
+  template      Template         @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  
+  status        String           @default("draft") // draft, scheduled, running, paused, completed, failed
+  startTime     DateTime?
+  endTime       DateTime?
+  
+  totalContacts Int              @default(0)
+  sentCount     Int              @default(0)
+  deliveredCount Int             @default(0)
+  readCount     Int              @default(0)
+  failedCount   Int              @default(0)
+  
+  templateVars  Json?            // variables for template personalization
+  
+  createdBy     String
+  user          User             @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  
+  contactGroups ContactGroup[]
+  contacts      CampaignContact[]
+  messageLogs   MessageLog[]
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("campaigns")
+}
+
+model Template {
+  id        String   @id @default(cuid())
+  name      String
+  body      String   // template content with {{variable}} placeholders
+  headerText String?
+  footerText String?
+  
+  metaTemplateId String?  // Meta's template ID after approval
+  status    String   @default("pending") // pending, approved, rejected, archived
+  rejectionReason String?
+  
+  createdBy String
+  user      User     @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  
+  campaigns Campaign[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("templates")
+}
+
+model ContactGroup {
+  id          String   @id @default(cuid())
+  name        String   // from CSV import filename
+  campaignId  String?  // optional: linked to specific campaign
+  campaign    Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  
+  totalCount  Int      @default(0)
+  importedAt  DateTime @default(now())
+  
+  contacts    Contact[]
+
+  @@map("contact_groups")
+}
+
+model Contact {
+  id              String   @id @default(cuid())
+  phoneNumber     String   // WA number in format 62...
+  name            String
+  email           String?
+  program         String?  // program studi or other info from CSV
+  
+  groupId         String
+  group           ContactGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  campaignContacts CampaignContact[]
+  messageLogs     MessageLog[]
+  
+  createdAt       DateTime @default(now())
+
+  @@unique([phoneNumber, groupId])
+  @@map("contacts")
+}
+
+model CampaignContact {
+  id          String   @id @default(cuid())
+  campaignId  String
+  campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  
+  contactId   String
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  
+  status      String   @default("pending") // pending, sent, delivered, read, failed
+  messageId   String?  // Meta's message ID
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([campaignId, contactId])
+  @@map("campaign_contacts")
+}
+
+model MessageLog {
+  id              String   @id @default(cuid())
+  campaignId      String
+  campaign        Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  
+  contactId       String
+  contact         Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  
+  metaMessageId   String?  // ID from Meta API response
+  message         String   // actual message sent
+  
+  status          String   @default("pending") // pending, sent, delivered, read, failed
+  errorMessage    String?  // error description if failed
+  
+  sentAt          DateTime?
+  deliveredAt     DateTime?
+  readAt          DateTime?
+  failedAt        DateTime?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("message_logs")
+}
+
+model LoginAttempt {
+  id              String   @id @default(cuid())
+  username        String   // username attempting to log in
+  attempts        Int      @default(1) // number of failed attempts
+  lastIpAddress   String?  // IP address of last attempt
+  lastAttemptAt   DateTime @default(now())
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("login_attempts")
+}
+
+model AuditLog {
+  id              String   @id @default(cuid())
+  action          String   // LOGIN_SUCCESS, LOGIN_FAILED, etc
+  userId          String?  // user who performed the action
+  resourceType    String?  // CAMPAIGN, TEMPLATE, etc
+  resourceId      String?  // ID of the resource
+  details         Json?    // additional details about the action
+  ipAddress       String?  // IP address of the request
+  userAgent       String?  // User-Agent header
+  
+  timestamp       DateTime @default(now())
+
+  @@map("audit_logs")
+  @@index([userId])
+  @@index([action])
+  @@index([timestamp])
+}
